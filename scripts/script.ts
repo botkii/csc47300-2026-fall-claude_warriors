@@ -1,4 +1,7 @@
 "use strict";
+import { supabase, supabaseConfigError } from "./supabase";
+import type { User } from "@supabase/supabase-js";
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -10,8 +13,13 @@ export interface CalendarEvent {
   description?: string;
 }
 
+function showEventError(message = "") {
+  eventError.textContent = message;
+  eventError.classList.toggle("visible", Boolean(message));
+}
+
 interface CourseFlowAPI {
-  addEvents(newEvents: CalendarEvent[]): void;
+  addEvents(newEvents: CalendarEvent[]): Promise<void>;
   getEvents(): CalendarEvent[];
   onChange(listener: (events: CalendarEvent[]) => void): void;
   setFilter(predicate: ((event: CalendarEvent) => boolean) | null): void;
@@ -31,11 +39,26 @@ const calendarView = $("#calendar-view");
 const monthTitle = $("#month-title");
 const dialog = $("#event-dialog");
 const form = $("#event-form");
+const eventError = $("#event-error");
+const authDialog = $("#auth-dialog") as HTMLDialogElement;
+const authForm = $("#auth-form");
+const authStatus = $("#auth-status");
+const authNameField = $("#auth-name-field");
+const authNameInput = $("#auth-name") as HTMLInputElement;
+const authEmailInput = $("#auth-email") as HTMLInputElement;
+const authPasswordInput = $("#auth-password") as HTMLInputElement;
+const authSubmit = $("#auth-submit") as HTMLButtonElement;
+const profileButton = $("#profile-button") as HTMLButtonElement;
+const accountLabel = $("#account-label");
+const appError = $("#app-error");
 let currentDate = new Date();
 currentDate.setDate(1);
 // Set by other features (e.g. the dashboard's course filter) through window.CourseFlow.
 let eventFilter: (event: CalendarEvent) => boolean = () => true;
 const changeListeners: Array<(events: CalendarEvent[]) => void> = [];
+let currentUser: User | null = null;
+let authMode: "signin" | "signup" = "signin";
+let sessionLoad = 0;
 
 function toISO(date) {
   const offset = date.getTimezoneOffset() * 60000;
@@ -45,36 +68,163 @@ function fromISO(iso) {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(year, month - 1, day);
 }
-function shiftDay(amount) {
-  const date = new Date();
-  date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() + amount);
-  return toISO(date);
-}
 function escapeHTML(value) {
   return String(value || "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 }
 function labelFor(type) { return type.charAt(0).toUpperCase() + type.slice(1); }
 
-let events: CalendarEvent[] = [
-  { id: "e1", title: "Reading: Human-centered design", date: shiftDay(1), time: "09:00", type: "reading", course: "CSC 47300", description: "Read chapters 4–5 before studio." },
-  { id: "e2", title: "Interface critique", date: shiftDay(3), time: "14:30", type: "assignment", course: "CSC 47300", weight: "10%", description: "Bring your latest responsive prototype." },
-  { id: "e3", title: "Algorithms midterm", date: shiftDay(5), time: "10:00", type: "exam", course: "CSC 31100", weight: "25%", description: "Covers graphs, trees, and dynamic programming." },
-  { id: "e4", title: "Portfolio case study", date: shiftDay(9), time: "23:59", type: "project", course: "CSC 47300", weight: "20%", description: "Publish the first complete case study." },
-  { id: "e5", title: "Reading: Accessibility patterns", date: shiftDay(13), type: "reading", course: "CSC 47300", description: "Review WCAG patterns and take notes." },
-  { id: "e6", title: "Data structures problem set", date: shiftDay(18), time: "23:59", type: "assignment", course: "CSC 21200", weight: "8%", description: "Submit through Blackboard." },
-  { id: "e7", title: "Final project milestone", date: shiftDay(26), time: "17:00", type: "project", course: "CSC 47300", weight: "30%", description: "Present the working alpha to the class." },
-  { id: "e8", title: "Linear algebra exam 2", date: shiftDay(6), time: "10:00", type: "exam", course: "MATH 34600", weight: "20%", description: "Eigenvalues, diagonalization, and inner products." },
-  { id: "e9", title: "Lab 5: Pipelining", date: shiftDay(2), time: "23:59", type: "assignment", course: "CSC 34200", weight: "5%", description: "Submit the timing diagrams." },
-  { id: "e10", title: "Problem set 6", date: shiftDay(11), time: "23:59", type: "assignment", course: "MATH 34600", weight: "6%" },
-  { id: "e11", title: "Cache simulator project", date: shiftDay(16), time: "23:59", type: "project", course: "CSC 34200", weight: "25%", description: "Direct-mapped and set-associative modes." },
-  { id: "e12", title: "Reading: Memory hierarchy", date: shiftDay(8), type: "reading", course: "CSC 34200", description: "Chapter 7." },
-  { id: "e13", title: "Algorithms homework 5", date: shiftDay(12), time: "23:59", type: "assignment", course: "CSC 31100", weight: "7%" },
-  { id: "e14", title: "Algorithms final exam", date: shiftDay(40), time: "09:00", type: "exam", course: "CSC 31100", weight: "35%" },
-  { id: "e15", title: "Algorithms homework 3", date: shiftDay(-10), time: "23:59", type: "assignment", course: "CSC 31100", weight: "7%" },
-  { id: "e16", title: "Linear algebra exam 1", date: shiftDay(-20), time: "10:00", type: "exam", course: "MATH 34600", weight: "20%" },
-  { id: "e17", title: "Usability study report", date: shiftDay(-7), time: "23:59", type: "project", course: "CSC 47300", weight: "15%" }
-];
+let events: CalendarEvent[] = [];
+
+function showAppError(message = "") {
+  appError.textContent = message;
+  appError.classList.toggle("visible", Boolean(message));
+}
+
+function setAuthStatus(message = "", isError = false) {
+  authStatus.textContent = message;
+  authStatus.classList.toggle("error", isError);
+}
+
+function setAuthMode(mode: "signin" | "signup") {
+  authMode = mode;
+  const isSignup = mode === "signup";
+  authNameField.classList.toggle("hidden", !isSignup);
+  authNameInput.required = isSignup;
+  authSubmit.textContent = isSignup ? "Create account" : "Sign in";
+  authPasswordInput.autocomplete = isSignup ? "new-password" : "current-password";
+  $("#auth-title").textContent = isSignup ? "Create your account" : "Welcome back";
+  $("#auth-signin").classList.toggle("active", !isSignup);
+  $("#auth-signup").classList.toggle("active", isSignup);
+  $("#auth-signin").setAttribute("aria-selected", String(!isSignup));
+  $("#auth-signup").setAttribute("aria-selected", String(isSignup));
+  setAuthStatus("");
+}
+
+function openAuthDialog() {
+  if (!authDialog.open) authDialog.showModal();
+}
+
+authDialog.addEventListener("cancel", (event) => {
+  if (!currentUser) event.preventDefault();
+});
+
+function closeAuthDialog() {
+  if (authDialog.open) authDialog.close();
+}
+
+function mapDatabaseEvent(row: Record<string, unknown>): CalendarEvent {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    date: String(row.date),
+    time: typeof row.time === "string" ? row.time.slice(0, 5) : "",
+    type: row.type as CalendarEvent["type"],
+    course: typeof row.course === "string" ? row.course : "",
+    weight: typeof row.weight === "string" ? row.weight : "",
+    description: typeof row.description === "string" ? row.description : ""
+  };
+}
+
+async function loadAccountEvents(user: User) {
+  if (!supabase) return;
+  const request = ++sessionLoad;
+  currentUser = user;
+  events = [];
+  render();
+  profileButton.textContent = (user.email || "A").slice(0, 1).toUpperCase();
+  profileButton.title = `Signed in as ${user.email || "your account"} — click to sign out`;
+  profileButton.setAttribute("aria-label", profileButton.title);
+  accountLabel.textContent = user.email || "";
+  closeAuthDialog();
+  showEventError("");
+
+  let eventsResult;
+  let profileResult;
+  try {
+    [eventsResult, profileResult] = await Promise.all([
+      supabase
+        .from("events")
+        .select("id, title, date, time, type, course, weight, description")
+        .order("date", { ascending: true }),
+      supabase
+        .from("profiles")
+        .select("display_name")
+        .eq("id", user.id)
+        .maybeSingle()
+    ]);
+  } catch (error) {
+    if (request === sessionLoad) {
+      showAppError(`Could not load your account data: ${error instanceof Error ? error.message : "Network request failed."}`);
+    }
+    return;
+  }
+
+  if (request !== sessionLoad) return;
+  if (eventsResult.error || profileResult.error) {
+    const error = eventsResult.error || profileResult.error;
+    showAppError(`Could not load your account data: ${error.message}`);
+    return;
+  }
+  const displayName = profileResult.data?.display_name || user.email || "Account";
+  profileButton.textContent = displayName.slice(0, 1).toUpperCase();
+  profileButton.title = `Signed in as ${displayName} — click to sign out`;
+  profileButton.setAttribute("aria-label", profileButton.title);
+  accountLabel.textContent = displayName;
+  events = (eventsResult.data || []).map((row) => mapDatabaseEvent(row));
+  render();
+}
+
+function handleSignedOut() {
+  sessionLoad += 1;
+  currentUser = null;
+  events = [];
+  render();
+  profileButton.textContent = "?";
+  profileButton.title = "Sign in";
+  profileButton.setAttribute("aria-label", "Sign in");
+  accountLabel.textContent = "";
+  showAppError("");
+  setAuthMode("signin");
+  openAuthDialog();
+}
+
+async function initializeAuth() {
+  if (!supabase) {
+    authSubmit.disabled = true;
+    setAuthStatus(supabaseConfigError, true);
+    openAuthDialog();
+    return;
+  }
+
+  openAuthDialog();
+  authSubmit.disabled = true;
+  setAuthStatus("Checking your sign-in session...");
+  supabase.auth.onAuthStateChange((_event, session) => {
+    window.setTimeout(() => {
+      if (session?.user) void loadAccountEvents(session.user);
+      else handleSignedOut();
+    }, 0);
+  });
+
+  let sessionResult;
+  try {
+    sessionResult = await supabase.auth.getSession();
+  } catch (error) {
+    authSubmit.disabled = false;
+    setAuthStatus(`Could not check your sign-in session: ${error instanceof Error ? error.message : "Network request failed."}`, true);
+    openAuthDialog();
+    return;
+  }
+  authSubmit.disabled = false;
+  if (sessionResult.error) {
+    setAuthStatus(`Could not check your sign-in session: ${sessionResult.error.message}`, true);
+    openAuthDialog();
+    return;
+  }
+
+  if (sessionResult.data.session?.user) await loadAccountEvents(sessionResult.data.session.user);
+  else handleSignedOut();
+}
 
 function visibleEvents() { return events.filter((event) => eventFilter(event)); }
 function render() {
@@ -118,6 +268,7 @@ function renderUpcoming() {
 function openEditor(event, selectedDate) {
   form.reset(); $("#event-id").value = event?.id || ""; $("#event-title").value = event?.title || ""; $("#event-date").value = event?.date || selectedDate || toISO(new Date());
   $("#event-time").value = event?.time || ""; $("#event-type").value = event?.type || "assignment"; $("#event-course").value = event?.course || ""; $("#event-weight").value = event?.weight || ""; $("#event-description").value = event?.description || "";
+  showEventError("");
   $("#dialog-kicker").textContent = event ? "EDIT DEADLINE" : "NEW DEADLINE"; $("#dialog-title").textContent = event ? "Refine your plan" : "Add to your calendar"; $("#delete-event").classList.toggle("hidden", !event); dialog.showModal(); $("#event-title").focus();
 }
 function closeEditor() { if (dialog.open) dialog.close(); }
@@ -127,16 +278,133 @@ $("#prev-month").addEventListener("click", () => { currentDate.setMonth(currentD
 $("#next-month").addEventListener("click", () => { currentDate.setMonth(currentDate.getMonth() + 1); render(); });
 $("#today").addEventListener("click", () => { currentDate = new Date(); currentDate.setDate(1); render(); });
 $("#cancel-event").addEventListener("click", closeEditor);
-$("#delete-event").addEventListener("click", () => { const id = $("#event-id").value; events = events.filter((event) => event.id !== id); closeEditor(); render(); });
-form.addEventListener("submit", (event) => { event.preventDefault(); if (!form.reportValidity()) return; const id = $("#event-id").value; const deadline = { id: id || `e${Date.now()}`, title: $("#event-title").value.trim(), date: $("#event-date").value, time: $("#event-time").value, type: $("#event-type").value, course: $("#event-course").value.trim(), weight: $("#event-weight").value.trim(), description: $("#event-description").value.trim() }; if (id) events = events.map((item) => item.id === id ? deadline : item); else events.push(deadline); currentDate = fromISO(deadline.date); currentDate.setDate(1); closeEditor(); render(); });
+$("#delete-event").addEventListener("click", async () => {
+  const id = $("#event-id").value;
+  const user = currentUser;
+  if (!supabase || !user) { showEventError("Sign in before deleting a deadline."); return; }
+  try {
+    const { error } = await supabase.from("events").delete().eq("id", id);
+    if (error) { showEventError(`Could not delete the deadline: ${error.message}`); return; }
+  } catch (error) {
+    showEventError(`Could not delete the deadline: ${error instanceof Error ? error.message : "Network request failed."}`);
+    return;
+  }
+  if (currentUser?.id !== user.id) return;
+  events = events.filter((event) => event.id !== id);
+  closeEditor();
+  showEventError("");
+  render();
+});
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  const user = currentUser;
+  if (!supabase || !user) { showEventError("Sign in before saving a deadline."); return; }
+  const id = $("#event-id").value;
+  const values = {
+    title: $("#event-title").value.trim(),
+    date: $("#event-date").value,
+    time: $("#event-time").value || null,
+    type: $("#event-type").value,
+    course: $("#event-course").value.trim(),
+    weight: $("#event-weight").value.trim(),
+    description: $("#event-description").value.trim()
+  };
+  let result;
+  try {
+    result = id
+      ? await supabase.from("events").update(values).eq("id", id)
+          .select("id, title, date, time, type, course, weight, description").single()
+      : await supabase.from("events").insert({ ...values, user_id: user.id })
+          .select("id, title, date, time, type, course, weight, description").single();
+  } catch (error) {
+    showEventError(`Could not save the deadline: ${error instanceof Error ? error.message : "Network request failed."}`);
+    return;
+  }
+  const { data, error } = result;
+  if (error) { showEventError(`Could not save the deadline: ${error.message}`); return; }
+  if (currentUser?.id !== user.id) return;
+  const saved = mapDatabaseEvent(data);
+  if (id) events = events.map((item) => item.id === id ? saved : item);
+  else events.push(saved);
+  currentDate = fromISO(saved.date);
+  currentDate.setDate(1);
+  closeEditor();
+  showAppError("");
+  render();
+});
 document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll("[data-view]").forEach((tab) => { const selected = tab === button; tab.classList.toggle("active", selected); tab.setAttribute("aria-selected", String(selected)); }); const agenda = button.dataset.view === "agenda"; agendaView.classList.toggle("hidden", !agenda); calendarView.classList.toggle("hidden", agenda); }));
+
+$("#auth-signin").addEventListener("click", () => setAuthMode("signin"));
+$("#auth-signup").addEventListener("click", () => setAuthMode("signup"));
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!supabase) { setAuthStatus(supabaseConfigError, true); return; }
+  authSubmit.disabled = true;
+  setAuthStatus("");
+  try {
+    const email = authEmailInput.value.trim();
+    const password = authPasswordInput.value;
+    const result = authMode === "signup"
+      ? await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { display_name: authNameInput.value.trim() } }
+        })
+      : await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) throw result.error;
+    if (authMode === "signup" && !result.data.session) {
+      setAuthStatus("Check your email to confirm your account, then sign in.");
+    }
+  } catch (error) {
+    setAuthStatus(error instanceof Error ? error.message : "Authentication failed. Please try again.", true);
+  } finally {
+    authSubmit.disabled = false;
+  }
+});
+profileButton.addEventListener("click", async () => {
+  if (!supabase) { openAuthDialog(); return; }
+  if (!currentUser) { openAuthDialog(); return; }
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) showAppError(`Could not sign out: ${error.message}`);
+  } catch (error) {
+    showAppError(`Could not sign out: ${error instanceof Error ? error.message : "Network request failed."}`);
+  }
+});
+
 render();
+void initializeAuth();
 
 window.CourseFlow = {
-  addEvents(newEvents) {
-    events.push(...newEvents);
+  async addEvents(newEvents) {
+    if (!supabase || !currentUser) throw new Error("Sign in before importing syllabus deadlines.");
+    const user = currentUser;
+    const rows = newEvents.map((event) => ({
+      user_id: user.id,
+      title: event.title,
+      date: event.date,
+      time: event.time || null,
+      type: event.type,
+      course: event.course || "",
+      weight: event.weight || "",
+      description: event.description || ""
+    }));
+    const { data, error } = await supabase
+      .from("events")
+      .insert(rows)
+      .select("id, title, date, time, type, course, weight, description");
+    if (error) throw new Error(`Could not save imported deadlines: ${error.message}`);
+    if (!data || data.length !== rows.length) {
+      throw new Error("The database did not confirm every imported deadline. Review your saved events before trying again.");
+    }
+    if (currentUser?.id !== user.id) {
+      throw new Error("Your account changed while the import was saving. Sign in again to verify these deadlines.");
+    }
+    events.push(...data.map((row) => mapDatabaseEvent(row)));
     const first = newEvents.map((e) => e.date).sort()[0];
     if (first) { currentDate = fromISO(first); currentDate.setDate(1); }
+    showAppError("");
     render();
   },
   getEvents() { return events.slice(); },

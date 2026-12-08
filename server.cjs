@@ -3,7 +3,7 @@
 const http = require("node:http");
 
 const PORT = Number(process.env.API_PORT || 3001);
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 const MAX_BODY_BYTES = 17 * 1024 * 1024;
 const MAX_TEXT_LENGTH = 40_000;

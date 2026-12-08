@@ -133,6 +133,71 @@ textarea:focus-visible {
 	font-weight: bold;
 }
 
+.account-label {
+	max-width: 16rem;
+	overflow: hidden;
+	color: #ffffff;
+	font-size: 0.8rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.app-error {
+	display: none;
+	margin: 1rem 0 0;
+	padding: 0.75rem 1rem;
+	color: #842525;
+	background: #fff1ef;
+	border: 1px solid #d99086;
+}
+
+.app-error.visible {
+	display: block;
+}
+
+.auth-tabs {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.5rem;
+	margin-top: 1rem;
+}
+
+.auth-tabs button {
+	color: #862a2a;
+	background: #f7e9f8;
+}
+
+.auth-tabs button.active {
+	color: #ffffff;
+	background: #862a2a;
+}
+
+.auth-status {
+	min-height: 1.5rem;
+	margin: 1rem 0 0;
+	color: #357a38;
+	overflow-wrap: anywhere;
+}
+
+.auth-status.error {
+	color: #842525;
+}
+
+.event-error {
+	display: none;
+	margin: 1rem 0 0;
+	color: #842525;
+	overflow-wrap: anywhere;
+}
+
+.event-error.visible {
+	display: block;
+}
+
+.auth-actions {
+	grid-template-columns: 1fr auto;
+}
+
 .round-button {
 	padding: 0.35rem 0.65rem;
 	border: 1px solid #dfc3a9;

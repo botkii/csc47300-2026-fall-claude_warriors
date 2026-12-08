@@ -1,5 +1,7 @@
 // ─── TYPES ──────────────────────────────────────────────────────────
-export interface CalendarEvent {
+import type { CalendarEvent as CourseFlowEvent } from "./script";
+
+export interface SyncCalendarEvent {
   id: string;
   title: string;
   start: string;
@@ -47,7 +49,7 @@ function foldLine(line: string): string {
   return out;
 }
 
-export function buildICS(events: CalendarEvent[], leadMinutes: number): string {
+export function buildICS(events: SyncCalendarEvent[], leadMinutes: number): string {
   const lead = Number(leadMinutes) || 0;
   const lines: string[] = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StudentHub//Calendar Sync//EN',
@@ -72,7 +74,7 @@ export function buildICS(events: CalendarEvent[], leadMinutes: number): string {
   return lines.map(foldLine).join('\r\n') + '\r\n';
 }
 
-export function downloadICS(events: CalendarEvent[], leadMinutes: number, filename = 'events.ics'): void {
+export function downloadICS(events: SyncCalendarEvent[], leadMinutes: number, filename = 'events.ics'): void {
   const blob = new Blob([buildICS(events, leadMinutes)], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -85,7 +87,7 @@ export function downloadICS(events: CalendarEvent[], leadMinutes: number, filena
 }
 
 // ─── GOOGLE CALENDAR ────────────────────────────────────────────────
-export function googleCalendarUrl(ev: CalendarEvent): string {
+export function googleCalendarUrl(ev: SyncCalendarEvent): string {
   const start = new Date(ev.start);
   const end = new Date(ev.end || ev.start);
   const params = new URLSearchParams({
@@ -111,7 +113,7 @@ export async function requestPushPermission(): Promise<NotificationPermission> {
   return Notification.requestPermission();
 }
 
-export function schedulePushReminders(events: CalendarEvent[], settings: ReminderSettings): number {
+export function schedulePushReminders(events: SyncCalendarEvent[], settings: ReminderSettings): number {
   clearScheduledReminders();
   if (!settings.pushEnabled || !('Notification' in window) || Notification.permission !== 'granted' || settings.leadMinutes <= 0) return 0;
 
@@ -138,7 +140,7 @@ export function schedulePushReminders(events: CalendarEvent[], settings: Reminde
 }
 
 // ─── UI MOUNT & INITIALIZATION ──────────────────────────────────────
-export function mountCalendarSync(root: HTMLElement, initialEvents: CalendarEvent[]): void {
+export function mountCalendarSync(root: HTMLElement, initialEvents: SyncCalendarEvent[]): (events: SyncCalendarEvent[]) => void {
   let events = initialEvents;
   let settings: ReminderSettings = { ...defaultSettings };
 
@@ -220,30 +222,36 @@ export function mountCalendarSync(root: HTMLElement, initialEvents: CalendarEven
   });
 
   save();
+  return (latestEvents) => {
+    events = latestEvents;
+    save();
+  };
 }
 
 // ─── AUTO-INITIALIZATION ────────────────────────────────────────────
+function toSyncEvents(events: CourseFlowEvent[]): SyncCalendarEvent[] {
+  return events.map((event) => {
+    const [year, month, day] = event.date.split("-").map(Number);
+    const [hours, minutes] = (event.time || "09:00").split(":").map(Number);
+    const start = new Date(year, month - 1, day, hours, minutes);
+    const end = new Date(start.getTime() + 60 * 60 * 1000);
+    return {
+      id: event.id,
+      title: event.title,
+      start: start.toISOString(),
+      end: end.toISOString(),
+      notes: event.description
+    };
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('calendar-sync-container');
   if (!container) return;
-
-  const myEvents: CalendarEvent[] = [
-    {
-      id: '1',
-      title: 'CS 310 — Midterm Review',
-      start: '2026-10-21T14:00',
-      end: '2026-10-21T15:30',
-      location: 'Library, Room 204',
-      notes: 'Bring practice problems.',
-    },
-    {
-      id: '2',
-      title: 'Study Group: Organic Chemistry',
-      start: '2026-10-23T18:00',
-      end: '2026-10-23T19:30',
-      location: 'Student Union',
-    },
-  ];
-
-  mountCalendarSync(container, myEvents);
+  if (!window.CourseFlow) {
+    container.textContent = "The calendar is not ready. Refresh the page and try again.";
+    return;
+  }
+  const updateEvents = mountCalendarSync(container, toSyncEvents(window.CourseFlow.getEvents()));
+  window.CourseFlow.onChange((events) => updateEvents(toSyncEvents(events)));
 });

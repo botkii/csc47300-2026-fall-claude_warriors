@@ -202,7 +202,7 @@ import type { CalendarEvent } from "./script";
 		renderReview();
 	});
 
-	function confirmImport() {
+	async function confirmImport() {
 		const course = $("#import-course").value.trim();
 		const chosen = state.items.filter((item) => item.included);
 		const invalid = chosen.find((item) => !item.title.trim() || !item.date);
@@ -217,9 +217,19 @@ import type { CalendarEvent } from "./script";
 			weight: item.weight || "",
 			description: item.source || item.description || ""
 		}));
-		if (window.CourseFlow && typeof window.CourseFlow.addEvents === "function") window.CourseFlow.addEvents(events);
-		else console.warn("window.CourseFlow.addEvents is missing — see integration notes.");
-		closeImport();
+		if (!window.CourseFlow || typeof window.CourseFlow.addEvents !== "function") {
+			showError("The calendar is not ready. Refresh the page and try again.");
+			return;
+		}
+		confirmButton.disabled = true;
+		try {
+			await window.CourseFlow.addEvents(events);
+			closeImport();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : "Could not save these deadlines.");
+		} finally {
+			confirmButton.disabled = false;
+		}
 	}
 
 	/* ---------- Wiring ---------- */

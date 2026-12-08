@@ -9,8 +9,8 @@ This is a web tool that lets students upload or paste in a course syllabus and a
 # Course Flow
 
 ## Tech Stack
-* **Frontend:** React, Tailwind
-* **Backend:** Node.js/Flask
+* **Frontend:** TypeScript, Vite
+* **Backend:** Node.js
 * **Database:** Supabase
 
 ## Core Features & Team Assignments
@@ -44,10 +44,10 @@ This is a web tool that lets students upload or paste in a course syllabus and a
 
 ### Requirements
 
-- Node.js and npm
+- Node.js 20.6+ and npm
 - A modern web browser
 
-### Run the local demo
+### Run the local app
 
 1. Clone the repository:
 
@@ -67,7 +67,11 @@ This is a web tool that lets students upload or paste in a course syllabus and a
    npm install
    ```
 
-4. Start the Vite development server:
+4. Configure Supabase and Gemini as described below, then start the API and frontend in separate terminals:
+
+   ```bash
+   npm run api
+   ```
 
    ```bash
    npm run dev
@@ -75,7 +79,7 @@ This is a web tool that lets students upload or paste in a course syllabus and a
 
 5. Open the local URL printed in the terminal, usually `http://localhost:5173`.
 
-The browser loads the TypeScript files in `scripts/` through Vite. The current demo uses local mock data, so no backend, database, API key, or environment file is needed.
+The browser loads the TypeScript files in `scripts/` through Vite. Sign in or create an account to see and manage that account's saved deadlines.
 
 ### Create a production build
 
@@ -85,4 +89,17 @@ To check that the project builds successfully:
 npm run build
 ```
 
-Press `Ctrl+C` in the terminal to stop the development server.
+Press `Ctrl+C` in each terminal to stop the services.
+
+### Configure accounts, database, and syllabus extraction
+
+The app uses Supabase Auth and Postgres to keep each account's profile and events separate. Gemini extraction runs through the Node API so the Gemini key is never sent to the browser.
+
+1. Create a Supabase project and copy `.env.example` to `.env`.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env` using the project's URL and public anon/publishable key. Never put a Supabase service-role key in the frontend or in a `VITE_` variable.
+3. Run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor. It creates account profiles, events, and row-level security policies.
+4. In Supabase Auth URL configuration, allow the local app URL (`http://localhost:5173`) and your deployed app URL if applicable.
+5. Set `GEMINI_API_KEY` in `.env` to enable syllabus extraction. `GEMINI_MODEL` and `API_PORT` are optional.
+6. Start `npm run api` and `npm run dev` in separate terminals, then open the Vite URL. Email confirmation may be required depending on your Supabase Auth settings.
+
+Manual deadlines and reviewed syllabus imports are saved to the signed-in account. Sign in from another account to see a separate calendar. See [AI extraction setup](./docs/ai-extraction/README.md) for supported syllabus formats and troubleshooting.

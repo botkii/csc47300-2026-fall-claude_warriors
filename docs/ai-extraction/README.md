@@ -9,10 +9,10 @@ This feature uses Google's Gemini API. The API key stays in a local `.env` file 
 
    ```dotenv
    GEMINI_API_KEY=your_key_here
-   GEMINI_MODEL=gemini-3.8-flash
+   GEMINI_MODEL=gemini-3.6-flash
    ```
 
-   Replace `your_key_here` with your own key. The model line is optional; the server defaults to `gemini-3.8-flash`. `.env` is ignored by Git. Never commit or share it.
+   Replace `your_key_here` with your own key. The model line is optional; the server defaults to `gemini-3.6-flash`. `.env` is ignored by Git. Never commit or share it.
 3. Use Node.js 20.6 or newer and install dependencies with `npm install`.
 4. In one terminal, start the API:
 
@@ -26,7 +26,9 @@ This feature uses Google's Gemini API. The API key stays in a local `.env` file 
    npm run dev
    ```
 
-Upload a searchable PDF or Word `.docx`, upload a `.txt`/`.md` file, or paste syllabus text, then select **Find deadlines**. The API extracts event titles, dates, types, listed weights, source text, and confidence for review before calendar import.
+The frontend also needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env`, and the project must have [`supabase/schema.sql`](../../supabase/schema.sql) applied. Sign in or create an account before importing deadlines.
+
+Upload a searchable PDF or Word `.docx`, upload a `.txt`/`.md` file, or paste syllabus text, then select **Find deadlines**. The API extracts event titles, dates, types, listed weights, source text, and confidence for review. Only the events you select after review are written to the signed-in account's Supabase database.
 
 Scanned/image-only PDFs require OCR, which this feature does not include. Legacy `.doc` files are not supported. Files must be smaller than 12 MB. Gemini model and free-tier availability/limits can change; check [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing). Avoid uploading sensitive information unless you are comfortable with Google's API data-use terms.
 
